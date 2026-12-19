@@ -7,6 +7,7 @@
 <style>
 :root{--bg:#f6f7f4;--card:#fff;--ink:#17201b;--muted:#5d6962;--line:#d9dfda;--accent:#0b6b45;--bad:#b3261e;--term:#131a16;--termink:#d5e2da}
 *{box-sizing:border-box}
+[hidden]{display:none!important}
 body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.5 system-ui,sans-serif}
 main{max-width:1320px;margin:0 auto;padding:32px 24px 48px}
 h1{font-size:38px;margin:0;letter-spacing:-.02em}
@@ -16,6 +17,12 @@ input{flex:1;min-width:240px;font:inherit;padding:13px 14px;border:1px solid #87
 button{font:inherit;font-weight:600;padding:13px 24px;border:0;border-radius:8px;background:var(--accent);color:#fff;cursor:pointer}
 button:disabled{opacity:.55;cursor:wait}
 :focus-visible{outline:3px solid #62b892;outline-offset:2px}
+.examples{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:12px;color:var(--muted)}
+.examples button{padding:6px 13px;font-size:15px;font-weight:500;background:#e4ebe6;color:var(--ink)}
+#intro{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:16px;margin-top:28px}
+#intro div{padding:18px 20px;background:var(--card);border:1px solid var(--line);border-radius:10px}
+#intro h2{margin:0 0 6px;font-size:20px}
+#intro p{margin:0;color:var(--muted)}
 #result{margin-top:20px;padding:16px 20px;border-radius:10px;background:var(--card);border:2px solid var(--accent)}
 #result.bad{border-color:var(--bad)}
 #result h2{margin:0;font-size:24px}
@@ -27,6 +34,10 @@ button:disabled{opacity:.55;cursor:wait}
 #result .text{flex:1 1 380px;min-width:0}
 #result .say{color:var(--ink);margin-top:10px}
 #result ul{margin:10px 0 0;padding-left:20px}
+.langs{display:inline-flex;margin-top:12px;border:1px solid #87938b;border-radius:8px;overflow:hidden}
+.langs button{padding:5px 14px;font-size:15px;border-radius:0;background:var(--card);color:var(--ink)}
+.langs button[aria-pressed=true]{background:var(--accent);color:#fff}
+.langs button:focus-visible{outline-offset:-3px}
 .actions{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-top:14px}
 .actions button{padding:9px 16px;background:#e4ebe6;color:var(--ink)}
 #result .actions a{margin:0}
@@ -54,6 +65,16 @@ pre.fail{background:#3a1513;color:#ffd9d5}
 <input id="url" type="url" required aria-label="GitHub repository link" placeholder="https://github.com/owner/repo">
 <button id="go">Run it</button>
 </form>
+<div class="examples">Try one:
+<button type="button" data-repo="heroku/python-getting-started">Django site</button>
+<button type="button" data-repo="miguelgrinberg/microblog">Flask app from 2023</button>
+<button type="button" data-repo="microsoft/LoRA">Microsoft LoRA library</button>
+</div>
+<section id="intro">
+<div><h2>Runs three ways at once</h2><p>Python 3.10, 3.12 and 3.14 each get their own sandbox. The first one that works wins.</p></div>
+<div><h2>Repairs what breaks</h2><p>AI reads the real error and tries again, up to four times. A second check rejects fake successes.</p></div>
+<div><h2>Shows you the proof</h2><p>You get a screenshot, a live link for web apps, and the exact commands that worked.</p></div>
+</section>
 <section id="result" aria-live="polite" hidden></section>
 <section id="lanes"></section>
 </main>
@@ -75,14 +96,27 @@ function showResult(title, text, ok) {
   if (text) add(box, "p", "", text);
   return box;
 }
+function explain(parent, review) {
+  const texts = {en: review.en, zh: review.zh};
+  const bar = add(parent, "div", "langs", "");
+  bar.setAttribute("role", "group"); bar.setAttribute("aria-label", "Explanation language");
+  const say = add(parent, "p", "say", "");
+  const buttons = {en: add(bar, "button", "", "English"), zh: add(bar, "button", "", "中文")};
+  buttons.zh.lang = "zh-Hans";
+  const pick = lang => {
+    say.textContent = texts[lang] || "No explanation in this language.";
+    say.lang = lang === "zh" ? "zh-Hans" : "en";
+    for (const k in buttons) buttons[k].setAttribute("aria-pressed", k === lang);
+  };
+  for (const k in buttons) buttons[k].onclick = () => { localStorage.setItem("lang", k); pick(k); };
+  const saved = localStorage.getItem("lang") || (navigator.language.startsWith("zh") ? "zh" : "en");
+  pick(saved === "zh" ? "zh" : "en");
+}
 function showWin(e) {
   const box = showResult(`It runs on Python ${e.lane}`, `First to finish: ${e.seconds} seconds, ${fixes(e.fixes.length)}`, true);
   const cols = add(box, "div", "cols", "");
   const text = add(cols, "div", "text", "");
-  if (e.review) {
-    if (e.review.en) add(text, "p", "say", e.review.en);
-    if (e.review.zh) add(text, "p", "say", e.review.zh).lang = "zh-Hans";
-  }
+  if (e.review) explain(text, e.review);
   const checks = add(text, "ul", "", "");
   add(checks, "li", "", e.burst === null ? "The command finished without errors" : "The app answered a real HTTP request");
   add(checks, "li", "", e.review ? "A second AI check agreed that the project really ran" : "The second AI check did not run");
@@ -130,6 +164,7 @@ function closeLane(lane, ok, text) {
 }
 function stop() {
   clearInterval(timer);
+  document.querySelectorAll("[data-repo]").forEach(b => b.disabled = false);
   $("go").disabled = false; $("go").textContent = "Run it";
 }
 function handle(e) {
@@ -150,8 +185,14 @@ function handle(e) {
   }
   log.scrollTop = log.scrollHeight;
 }
+document.querySelectorAll("[data-repo]").forEach(b => b.onclick = () => {
+  $("url").value = "https://github.com/" + b.dataset.repo;
+  $("form").requestSubmit($("go"));
+});
 $("form").onsubmit = ev => {
   ev.preventDefault();
+  $("intro").hidden = true;
+  document.querySelectorAll("[data-repo]").forEach(b => b.disabled = true);
   lanes = {}; $("lanes").replaceChildren(); $("result").hidden = true;
   $("go").disabled = true; $("go").textContent = "Running…";
   timer = setInterval(() => Object.values(lanes).forEach(l => {
