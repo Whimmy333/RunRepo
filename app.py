@@ -1,4 +1,4 @@
-"""RepoRunner web page. Run: python app.py, then open http://localhost:8000"""
+"""RunRepo web page. Run: python app.py, then open http://localhost:8000"""
 import json
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -52,5 +52,5 @@ class Handler(BaseHTTPRequestHandler):
 if __name__ == "__main__":
     for name in ("DAYTONA_API_KEY", "NOSANA_API_KEY", "NOSANA_MODEL"):
         need(name)  # stop now with a clear message, not in the middle of a run
-    print(f"RepoRunner: http://localhost:{PORT}")
+    print(f"RunRepo: http://localhost:{PORT}")
     ThreadingHTTPServer(("127.0.0.1", PORT), Handler).serve_forever()

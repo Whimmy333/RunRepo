@@ -1,4 +1,4 @@
-# RepoRunner
+# RunRepo
 
 Paste a GitHub link. AI installs the project, runs it, and repairs it when it breaks, all inside a disposable cloud sandbox instead of on your laptop.
 
@@ -6,7 +6,7 @@ Built for the Daytona HackSprint Singapore, December 2026.
 
 ## Why
 
-Trying an open-source project often means an hour of broken dependencies, and it means running a stranger's code on your own machine. RepoRunner does both jobs somewhere safe.
+Trying an open-source project often means an hour of broken dependencies, and it means running a stranger's code on your own machine. RunRepo does both jobs somewhere safe.
 
 ## How it works
 

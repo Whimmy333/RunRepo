@@ -1,4 +1,4 @@
-"""RepoRunner core: clone a GitHub repo into a Daytona sandbox, let AI run it and repair it.
+"""RunRepo core: clone a GitHub repo into a Daytona sandbox, let AI run it and repair it.
 
 run_repo(url) yields event dicts, so the web page and the command line share one code path.
 Command line: python runner.py https://github.com/owner/repo
