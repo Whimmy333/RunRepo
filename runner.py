@@ -9,9 +9,12 @@ import shlex
 import sys
 import time
 
+from daytona import DaytonaError
+
 from common import NOSANA_MODEL, daytona_client, need, nosana_client
 
 MAX_FIXES = 4
+LABELS = {"app": "reporunner"}
 REPO_DIR = "/tmp/repo"
 VENV = "/tmp/venv"
 OLD_PYTHON = f"uv venv --seed --clear --python 3.11 {VENV}"
@@ -59,6 +62,28 @@ def event(kind, text="", **extra):
     return {"type": kind, "text": text, **extra}
 
 
+def create_sandbox(daytona):
+    """Create a sandbox. If the account is full, delete our own oldest one and try again."""
+    from daytona.v0 import CreateSandboxFromSnapshotParams
+
+    # Ephemeral: Daytona deletes it on stop, even if this program crashes.
+    params = CreateSandboxFromSnapshotParams(ephemeral=True, auto_stop_interval=15, labels=LABELS)
+    for _ in range(3):
+        try:
+            return daytona.v0.create(params)
+        except DaytonaError as error:
+            if "limit exceeded" not in str(error).lower():
+                raise
+            ours = [s for s in daytona.v0.list() if (s.labels or {}).get("app") == LABELS["app"]]
+            if not ours:
+                raise
+            try:
+                min(ours, key=lambda s: s.created_at).delete(wait=True)
+            except DaytonaError:
+                time.sleep(2)  # the list lags behind: that one may already be gone
+    return daytona.v0.create(params)
+
+
 def run_repo(url):
     match = URL_RE.fullmatch(url.strip())
     if not match:
@@ -80,13 +105,9 @@ def run_repo(url):
 
     with daytona_client() as daytona:
         try:
-            from daytona.v0 import CreateSandboxFromSnapshotParams
-
             llm = nosana_client().with_options(timeout=60, max_retries=1)
             yield event("step", "Creating an isolated Daytona sandbox")
-            # Ephemeral: Daytona deletes it on stop, even if this program crashes.
-            sandbox = daytona.v0.create(CreateSandboxFromSnapshotParams(
-                ephemeral=True, auto_stop_interval=15))
+            sandbox = create_sandbox(daytona)
             yield event("log", f"Sandbox {sandbox.id[:8]} ready")
 
             yield event("step", f"Cloning {repo}")
