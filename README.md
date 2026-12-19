@@ -2,6 +2,8 @@
 
 Paste a GitHub link. AI installs the project, runs it, and repairs it when it breaks, all inside a disposable cloud sandbox instead of on your laptop.
 
+**[Watch the demo (77 seconds, with sound)](demo.mp4)**
+
 Built for the Daytona HackSprint Singapore, December 2026.
 
 ## Why
