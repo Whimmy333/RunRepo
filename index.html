@@ -1,0 +1,93 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RepoRunner</title>
+<style>
+:root{--bg:#f6f7f4;--card:#fff;--ink:#17201b;--muted:#5d6962;--line:#d9dfda;--accent:#0b6b45;--bad:#b3261e;--term:#131a16;--termink:#d5e2da}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.5 system-ui,sans-serif}
+main{max-width:920px;margin:0 auto;padding:40px 20px 80px}
+h1{font-size:38px;margin:0;letter-spacing:-.02em}
+.sub{color:var(--muted);margin:6px 0 24px}
+form{display:flex;gap:10px;flex-wrap:wrap}
+input{flex:1;min-width:240px;font:inherit;padding:13px 14px;border:1px solid #87938b;border-radius:8px;background:var(--card);color:var(--ink)}
+button{font:inherit;font-weight:600;padding:13px 24px;border:0;border-radius:8px;background:var(--accent);color:#fff;cursor:pointer}
+button:disabled{opacity:.55;cursor:wait}
+:focus-visible{outline:3px solid #62b892;outline-offset:2px}
+#result{margin-top:24px;padding:20px 22px;border-radius:10px;background:var(--card);border:2px solid var(--accent)}
+#result.bad{border-color:var(--bad)}
+#result h2{margin:0 0 6px;font-size:26px}
+#result a{display:inline-block;margin-top:10px;font-weight:600;color:var(--accent)}
+#log{margin-top:24px}
+.step{font-weight:600;margin:22px 0 6px}
+.note{color:var(--muted);margin:4px 0}
+.plan{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:12px 16px;margin:8px 0}
+pre{font:14px/1.5 ui-monospace,Menlo,monospace;background:var(--term);color:var(--termink);padding:11px 14px;margin:6px 0;border-radius:8px;white-space:pre-wrap;overflow-wrap:anywhere;max-height:260px;overflow:auto}
+pre.cmd{background:#e4ebe6;color:var(--ink)}
+pre.fail{background:#3a1513;color:#ffd9d5}
+</style>
+</head>
+<body><main>
+<h1>RepoRunner</h1>
+<p class="sub">Paste a GitHub link. AI installs it, runs it and repairs it in a Daytona sandbox, never on your laptop.</p>
+<form id="form">
+<input id="url" type="url" required aria-label="GitHub repository link" placeholder="https://github.com/owner/repo">
+<button id="go">Run it</button>
+</form>
+<section id="result" aria-live="polite" hidden></section>
+<section id="log"></section>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+function add(parent, tag, cls, text) {
+  const el = document.createElement(tag);
+  if (cls) el.className = cls;
+  el.textContent = text;
+  parent.append(el);
+  return el;
+}
+function finish(title, ok, e = {}) {
+  const box = $("result");
+  box.replaceChildren(); box.hidden = false; box.className = ok ? "" : "bad";
+  add(box, "h2", "", title);
+  if (e.type === "error") add(box, "p", "note", e.text);
+  if (e.type === "done") {
+    const n = e.fixes.length;
+    add(box, "div", "note", `${e.seconds} seconds, ${n} AI ${n === 1 ? "fix" : "fixes"}`);
+    if (n) { const ol = add(box, "ol", "", ""); e.fixes.forEach(f => add(ol, "li", "", f)); }
+    if (e.diff) { add(box, "div", "note", "Changes to the repo's files:"); add(box, "pre", "", e.diff); }
+    if (e.preview) {
+      const a = add(box, "a", "", "Open the running app (link lasts 15 minutes)");
+      a.href = e.preview; a.target = "_blank"; a.rel = "noopener noreferrer";
+    }
+  }
+  $("go").disabled = false; $("go").textContent = "Run it";
+  scrollTo({top: 0, behavior: "smooth"});
+}
+$("form").onsubmit = ev => {
+  ev.preventDefault();
+  const log = $("log");
+  log.replaceChildren(); $("result").hidden = true;
+  $("go").disabled = true; $("go").textContent = "Running…";
+  const source = new EventSource("/run?url=" + encodeURIComponent($("url").value));
+  source.onmessage = m => {
+    const e = JSON.parse(m.data);
+    if (e.type === "done" || e.type === "error") {
+      source.close();
+      finish(e.type === "done" ? e.text : "Could not finish", !!e.ok, e);
+      return;
+    }
+    if (e.type === "step") add(log, "div", "step", e.text);
+    if (e.type === "log") add(log, "div", "note", e.text);
+    if (e.type === "plan") add(log, "div", "plan", (e.fix ? `Fix ${e.fix}: ` : "Plan: ") + e.text);
+    if (e.type === "command") add(log, "pre", "cmd", "$ " + e.text);
+    if (e.type === "output" && e.text) { const p = add(log, "pre", e.ok ? "" : "fail", e.text); p.scrollTop = p.scrollHeight; }
+    scrollTo({top: document.body.scrollHeight});
+  };
+  // Close on failure: EventSource would otherwise reconnect and start a second run.
+  source.onerror = () => { source.close(); finish("Connection lost", false); };
+};
+</script>
+</body></html>
