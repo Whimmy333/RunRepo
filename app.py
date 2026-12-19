@@ -5,7 +5,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
 from common import need
-from runner import run_repo
+from runner import race
 
 PORT = 8000
 PAGE = Path(__file__).with_name("index.html")
@@ -35,7 +35,7 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Type", "text/event-stream")
         self.send_header("Cache-Control", "no-store")
         self.end_headers()
-        events = run_repo(url)
+        events = race(url)
         try:
             for item in events:
                 self.wfile.write(f"data: {json.dumps(item)}\n\n".encode())
@@ -43,7 +43,7 @@ class Handler(BaseHTTPRequestHandler):
         except (BrokenPipeError, ConnectionResetError):
             pass
         finally:
-            events.close()  # deletes the sandbox if the browser left early
+            events.close()  # stops the race if the browser left early
 
     def log_message(self, *args):
         pass

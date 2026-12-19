@@ -8,39 +8,59 @@
 :root{--bg:#f6f7f4;--card:#fff;--ink:#17201b;--muted:#5d6962;--line:#d9dfda;--accent:#0b6b45;--bad:#b3261e;--term:#131a16;--termink:#d5e2da}
 *{box-sizing:border-box}
 body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.5 system-ui,sans-serif}
-main{max-width:920px;margin:0 auto;padding:40px 20px 80px}
+main{max-width:1320px;margin:0 auto;padding:32px 24px 48px}
 h1{font-size:38px;margin:0;letter-spacing:-.02em}
-.sub{color:var(--muted);margin:6px 0 24px}
+.sub{color:var(--muted);margin:6px 0 20px}
 form{display:flex;gap:10px;flex-wrap:wrap}
 input{flex:1;min-width:240px;font:inherit;padding:13px 14px;border:1px solid #87938b;border-radius:8px;background:var(--card);color:var(--ink)}
 button{font:inherit;font-weight:600;padding:13px 24px;border:0;border-radius:8px;background:var(--accent);color:#fff;cursor:pointer}
 button:disabled{opacity:.55;cursor:wait}
 :focus-visible{outline:3px solid #62b892;outline-offset:2px}
-#result{margin-top:24px;padding:20px 22px;border-radius:10px;background:var(--card);border:2px solid var(--accent)}
+#result{margin-top:20px;padding:16px 20px;border-radius:10px;background:var(--card);border:2px solid var(--accent)}
 #result.bad{border-color:var(--bad)}
-#result h2{margin:0 0 6px;font-size:26px}
-#result a{display:inline-block;margin-top:10px;font-weight:600;color:var(--accent)}
-#log{margin-top:24px}
-.step{font-weight:600;margin:22px 0 6px}
-.note{color:var(--muted);margin:4px 0}
-.plan{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:12px 16px;margin:8px 0}
-pre{font:14px/1.5 ui-monospace,Menlo,monospace;background:var(--term);color:var(--termink);padding:11px 14px;margin:6px 0;border-radius:8px;white-space:pre-wrap;overflow-wrap:anywhere;max-height:260px;overflow:auto}
+#result h2{margin:0;font-size:24px}
+#result p{margin:4px 0 0;color:var(--muted);white-space:pre-wrap}
+#result a{display:inline-block;margin-top:8px;font-weight:600;color:var(--accent)}
+#result .cols{display:flex;gap:22px;flex-wrap:wrap}
+#result .shot{flex:0 1 440px;min-width:260px}
+#result img{display:block;width:100%;border:1px solid var(--line);border-radius:8px}
+#result .text{flex:1 1 380px;min-width:0}
+#result .say{color:var(--ink);margin-top:10px}
+#result ul{margin:10px 0 0;padding-left:20px}
+.actions{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-top:14px}
+.actions button{padding:9px 16px;background:#e4ebe6;color:var(--ink)}
+#result .actions a{margin:0}
+#lanes{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:16px;margin-top:20px}
+.lane{display:flex;flex-direction:column;min-width:0;background:var(--card);border:2px solid var(--line);border-radius:10px;overflow:hidden}
+.lane.ok{border-color:var(--accent)}
+.lane.bad{border-color:var(--bad)}
+.head{padding:14px 16px;border-bottom:1px solid var(--line)}
+.head h3{display:flex;justify-content:space-between;margin:0;font-size:20px}
+.time{font-weight:400;color:var(--muted);font-variant-numeric:tabular-nums}
+.status{color:var(--muted)}
+.ok .status{color:var(--accent);font-weight:600}
+.bad .status{color:var(--bad);font-weight:600}
+.log{height:400px;overflow:auto;padding:12px;font-size:15px}
+.plan{margin:10px 0 6px;font-weight:600}
+pre{font:13px/1.45 ui-monospace,Menlo,monospace;background:var(--term);color:var(--termink);padding:9px 11px;margin:5px 0;border-radius:7px;white-space:pre-wrap;overflow-wrap:anywhere;max-height:150px;overflow:auto}
 pre.cmd{background:#e4ebe6;color:var(--ink)}
 pre.fail{background:#3a1513;color:#ffd9d5}
 </style>
 </head>
 <body><main>
 <h1>RunRepo</h1>
-<p class="sub">Paste a GitHub link. AI installs it, runs it and repairs it in a Daytona sandbox, never on your laptop.</p>
+<p class="sub">Paste a GitHub link. AI runs and repairs it on three Python versions at once, each in its own Daytona sandbox.</p>
 <form id="form">
 <input id="url" type="url" required aria-label="GitHub repository link" placeholder="https://github.com/owner/repo">
 <button id="go">Run it</button>
 </form>
 <section id="result" aria-live="polite" hidden></section>
-<section id="log"></section>
+<section id="lanes"></section>
 </main>
 <script>
 const $ = id => document.getElementById(id);
+const fixes = n => n === 0 ? "no fixes needed" : `${n} AI ${n === 1 ? "fix" : "fixes"}`;
+let lanes = {}, timer;
 function add(parent, tag, cls, text) {
   const el = document.createElement(tag);
   if (cls) el.className = cls;
@@ -48,46 +68,112 @@ function add(parent, tag, cls, text) {
   parent.append(el);
   return el;
 }
-function finish(title, ok, e = {}) {
+function showResult(title, text, ok) {
   const box = $("result");
   box.replaceChildren(); box.hidden = false; box.className = ok ? "" : "bad";
   add(box, "h2", "", title);
-  if (e.type === "error") add(box, "p", "note", e.text);
-  if (e.type === "done") {
-    const n = e.fixes.length;
-    add(box, "div", "note", `${e.seconds} seconds, ${n} AI ${n === 1 ? "fix" : "fixes"}`);
-    if (n) { const ol = add(box, "ol", "", ""); e.fixes.forEach(f => add(ol, "li", "", f)); }
-    if (e.diff) { add(box, "div", "note", "Changes to the repo's files:"); add(box, "pre", "", e.diff); }
-    if (e.preview) {
-      const a = add(box, "a", "", "Open the running app (link lasts 15 minutes)");
-      a.href = e.preview; a.target = "_blank"; a.rel = "noopener noreferrer";
-    }
+  if (text) add(box, "p", "", text);
+  return box;
+}
+function showWin(e) {
+  const box = showResult(`It runs on Python ${e.lane}`, `First to finish: ${e.seconds} seconds, ${fixes(e.fixes.length)}`, true);
+  const cols = add(box, "div", "cols", "");
+  const text = add(cols, "div", "text", "");
+  if (e.review) {
+    if (e.review.en) add(text, "p", "say", e.review.en);
+    if (e.review.zh) add(text, "p", "say", e.review.zh).lang = "zh-Hans";
   }
+  const checks = add(text, "ul", "", "");
+  add(checks, "li", "", e.burst === null ? "The command finished without errors" : "The app answered a real HTTP request");
+  add(checks, "li", "", e.review ? "A second AI check agreed that the project really ran" : "The second AI check did not run");
+  if (e.burst !== null) add(checks, "li", "", `${e.burst} of 50 simultaneous requests got a good answer`);
+  const actions = add(text, "div", "actions", "");
+  if (e.preview) {
+    const a = add(actions, "a", "", "Open the running app (link lasts 15 minutes)");
+    a.href = e.preview; a.target = "_blank"; a.rel = "noopener noreferrer";
+  }
+  const copy = add(actions, "button", "", "Copy the commands that worked");
+  copy.onclick = async () => {
+    try { await navigator.clipboard.writeText(e.recipe); copy.textContent = "Copied"; }
+    catch { copy.textContent = "Copy failed"; }
+    setTimeout(() => copy.textContent = "Copy the commands that worked", 1500);
+  };
+  if (e.diff) {
+    const save = add(actions, "button", "", "Download the fix as a patch");
+    save.onclick = () => {
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(new Blob([e.diff], {type: "text/plain"}));
+      a.download = "runrepo-fix.patch"; a.click(); URL.revokeObjectURL(a.href);
+    };
+  }
+  if (e.shot) {
+    const img = document.createElement("img");
+    img.src = e.shot; img.alt = "Screenshot of the running app";
+    const shot = add(cols, "div", "shot", "");
+    shot.append(img);
+    add(shot, "p", "", "Taken inside the sandbox, which blocks some outside sites, so styling may be missing.");
+  }
+}
+function makeLane(name) {
+  const box = add($("lanes"), "article", "lane", "");
+  const head = add(box, "div", "head", "");
+  const h = add(head, "h3", "", "");
+  add(h, "span", "", "Python " + name);
+  const time = add(h, "span", "time", "0s");
+  const status = add(head, "div", "status", "Starting");
+  const log = add(box, "div", "log", "");
+  log.tabIndex = 0; log.setAttribute("aria-label", `Python ${name} log`);
+  lanes[name] = {box, time, status, log, start: Date.now(), over: false};
+}
+function closeLane(lane, ok, text) {
+  lane.over = true; lane.box.classList.add(ok ? "ok" : "bad"); lane.status.textContent = text;
+}
+function stop() {
+  clearInterval(timer);
   $("go").disabled = false; $("go").textContent = "Run it";
-  scrollTo({top: 0, behavior: "smooth"});
+}
+function handle(e) {
+  if (e.type === "start") { e.lanes.forEach(makeLane); return; }
+  const lane = lanes[e.lane];
+  if (!lane) return;
+  const log = lane.log;
+  if (e.type === "step") lane.status.textContent = e.text;
+  if (e.type === "plan") { lane.status.textContent = e.fix ? `Trying fix ${e.fix}` : "Installing"; add(log, "div", "plan", (e.fix ? `Fix ${e.fix}: ` : "Plan: ") + e.text); }
+  if (e.type === "command") add(log, "pre", "cmd", "$ " + e.text);
+  if (e.type === "output" && e.text) { const p = add(log, "pre", e.ok ? "" : "fail", e.text); p.scrollTop = p.scrollHeight; }
+  if (e.type === "error") { closeLane(lane, false, "Could not finish"); add(log, "pre", "fail", e.text); }
+  if (e.type === "done") {
+    lane.time.textContent = e.seconds + "s";
+    closeLane(lane, e.ok, `${e.text}${e.ok ? ", " + fixes(e.fixes.length) : ""}`);
+    if (e.diff) { add(log, "div", "plan", "Changes to the repo's files"); add(log, "pre", "", e.diff); }
+    if (e.first) showWin(e);
+  }
+  log.scrollTop = log.scrollHeight;
 }
 $("form").onsubmit = ev => {
   ev.preventDefault();
-  const log = $("log");
-  log.replaceChildren(); $("result").hidden = true;
+  lanes = {}; $("lanes").replaceChildren(); $("result").hidden = true;
   $("go").disabled = true; $("go").textContent = "Running…";
+  timer = setInterval(() => Object.values(lanes).forEach(l => {
+    if (!l.over) l.time.textContent = Math.round((Date.now() - l.start) / 1000) + "s";
+  }), 500);
   const source = new EventSource("/run?url=" + encodeURIComponent($("url").value));
   source.onmessage = m => {
     const e = JSON.parse(m.data);
-    if (e.type === "done" || e.type === "error") {
-      source.close();
-      finish(e.type === "done" ? e.text : "Could not finish", !!e.ok, e);
+    if (e.type === "end" || (e.type === "error" && !e.lane)) {
+      source.close(); stop();
+      if (e.type === "error") showResult("Could not start", e.text, false);
+      else if ($("result").hidden) showResult("It did not run on any version", "Open the logs below to see why.", false);
       return;
     }
-    if (e.type === "step") add(log, "div", "step", e.text);
-    if (e.type === "log") add(log, "div", "note", e.text);
-    if (e.type === "plan") add(log, "div", "plan", (e.fix ? `Fix ${e.fix}: ` : "Plan: ") + e.text);
-    if (e.type === "command") add(log, "pre", "cmd", "$ " + e.text);
-    if (e.type === "output" && e.text) { const p = add(log, "pre", e.ok ? "" : "fail", e.text); p.scrollTop = p.scrollHeight; }
-    scrollTo({top: document.body.scrollHeight});
+    handle(e);
   };
-  // Close on failure: EventSource would otherwise reconnect and start a second run.
-  source.onerror = () => { source.close(); finish("Connection lost", false); };
+  // Close on failure: EventSource would otherwise reconnect and start a second race.
+  source.onerror = () => {
+    source.close(); stop();
+    Object.values(lanes).forEach(l => l.over || closeLane(l, false, "Connection lost"));
+    if ($("result").hidden) showResult("Connection lost", "Check that app.py is still running.", false);
+  };
 };
 </script>
 </body></html>
